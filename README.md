@@ -1,0 +1,89 @@
+# Random-forest classification (scikit-learn)
+
+`rf_classify.py` trains a `RandomForestClassifier` on a labelled CSV and validates it.
+It then classifies a handful of unknown samples from a second CSV.
+
+## Run
+
+Requires Python 3 with scikit-learn, pandas, numpy and matplotlib (Anaconda has them all).
+
+```powershell
+python rf_classify.py
+```
+
+With the default settings it takes about 2-3 minutes; most of that is the permutation test.
+
+## Settings
+
+Everything you change lives in the **USER SETTINGS** block at the top of the script:
+
+| Setting | Meaning |
+|---|---|
+| `TRAIN_CSV`, `UNKNOWN_CSV` | training file and file of samples to classify |
+| `TRAIN_ID_COLUMN`, `UNKNOWN_ID_COLUMN` | column holding a sample id (`None` if there is none) |
+| `RENAME_COLUMNS` | fixes missing or odd header names |
+| `TARGET_COLUMN` | the class label |
+| `DROP_COLUMNS` | columns never used as features, e.g. codes that give the class away |
+| `FEATURE_COLUMNS` | `None` = all remaining numeric columns |
+| `CLASS_ORDER` | order of classes in tables and plots (`None` = alphabetical) |
+| `N_ESTIMATORS` | number of trees |
+| `MAX_FEATURES` | features considered at each split |
+| `MIN_SAMPLES_LEAF` | smallest number of samples allowed in a leaf |
+| `MAX_DEPTH` | maximum depth of each tree |
+| `CLASS_WEIGHT` | reweights classes when they are imbalanced |
+| `MAX_SAMPLES` | size of the bootstrap sample drawn for each tree |
+| `CV_FOLDS`, `N_BOOTSTRAP`, `N_PERMUTATIONS`, `SCORING` | validation settings |
+
+Sample and feature counts are read from the files, so nothing about the data size needs to be entered.
+The unknowns file only needs the feature columns. It may hold any number of rows.
+
+## How the metrics are computed
+
+1. Stratified k-fold cross-validation gives an out-of-fold prediction (class probabilities) for every training sample.
+2. These predictions are resampled with replacement `N_BOOTSTRAP` times. Each metric is recomputed on every resample.
+   The report shows **mean ± SD [2.5 %, 97.5 % percentile]**.
+
+Metrics reported:
+
+- accuracy
+- precision, recall, F1 and one-vs-rest ROC-AUC per class (plus their macro averages)
+- multi-class Brier score (0 = perfect, 2 = worst)
+- log loss
+
+The confusion matrix is shown as **absolute counts** and **normalised by true class**: each row sums to 1, so the diagonal is the recall.
+
+## Output (`rf_output/`)
+
+| File | Content |
+|---|---|
+| `1_confusion_matrix.png` | counts and row-normalised confusion matrix |
+| `2_permutation_test.png` | y-scrambling: scores of models trained on shuffled labels vs. the real score, with p-value |
+| `3_oob_error.png` | out-of-bag error vs. number of trees (has the forest converged?) |
+| `4_validation_curves.png` | score vs. `max_features` and `min_samples_leaf` |
+| `5_learning_curve.png` | training vs. cross-validation score vs. number of training samples |
+| `metrics_overall.csv`, `metrics_per_class.csv` | all metrics with mean, SD and CI |
+| `confusion_matrix_*.csv` | both confusion matrices |
+| `predictions_unknown.csv` | predicted class, runner-up, all class probabilities, and features outside the training range |
+
+## Notes on the example data
+
+- **`olive.csv` header:** it has one name too few. The area name in the second column has no header, so pandas calls it `Unnamed: 0`.
+  `RENAME_COLUMNS` turns it into `Area_name`, the default target (9 areas).
+  `Region` (1-3) and `Area` (1-9) are numeric codes of the label, so they are excluded as features.
+- **`unknown_samples.csv`:** these 8 samples are synthetic. Each is an area's mean fatty-acid profile plus noise of 0.5 SD, made from:
+
+  | Sample | Area |
+  |---|---|
+  | U1 | Umbria |
+  | U2 | South-Apulia |
+  | U3 | Inland-Sardinia |
+  | U4 | West-Liguria |
+  | U5 | Calabria |
+  | U6 | Sicily |
+  | U7 | a 50/50 blend of East- and West-Liguria (a deliberately ambiguous case) |
+  | U8 | Coast-Sardinia |
+
+- **To predict the region instead:**
+  - set `TARGET_COLUMN = "Region"`
+  - set `DROP_COLUMNS = ["Area_name", "Area"]`
+  - set `CLASS_ORDER = None`
