@@ -7,11 +7,27 @@ It then classifies a handful of unknown samples from a second CSV.
 
 Requires Python 3 with scikit-learn, pandas, numpy and matplotlib (Anaconda has them all).
 
+In a Jupyter notebook, run this in a cell (or paste the whole script into a cell):
+
+```python
+%run rf_classify.py
+```
+
+If the script lives in another folder, give its path, e.g. `%run "C:/path/to/rf_classify.py"`.
+
+From a terminal (e.g. the Anaconda Prompt):
+
 ```powershell
 python rf_classify.py
 ```
 
 With the default settings it takes about 2-3 minutes; most of that is the permutation test.
+
+**Where files are read and written:**
+
+- Output always goes to `rf_output/` inside the folder you run the code from. In Jupyter that is the notebook's folder.
+  Set `OUTPUT_DIR = "."` to write the files directly into that folder.
+- Input CSVs given by name are looked up in that same folder first, then next to the script.
 
 ## Settings
 
@@ -52,7 +68,10 @@ Metrics reported:
 
 The confusion matrix is shown as **absolute counts** and **normalised by true class**: each row sums to 1, so the diagonal is the recall.
 
-## Output (`rf_output/`)
+The **macro-average ROC curve** is built the same way as the macro AUC: each class is scored against all the others (one-vs-rest), the true-positive rates of the classes are put on a common false-positive-rate grid and averaged.
+The blue band is the pointwise 2.5–97.5 % range of that curve over the bootstrap resamples.
+
+## Output (`rf_output/` in the folder you run from)
 
 | File | Content |
 |---|---|
@@ -61,6 +80,7 @@ The confusion matrix is shown as **absolute counts** and **normalised by true cl
 | `3_oob_error.png` | out-of-bag error vs. number of trees (has the forest converged?) |
 | `4_validation_curves.png` | score vs. `max_features` and `min_samples_leaf` |
 | `5_learning_curve.png` | training vs. cross-validation score vs. number of training samples |
+| `6_roc_curves.png` | one-vs-rest ROC curve of every class (grey), their macro average (blue) with a 95 % bootstrap band, and the AUC of each class with its 95 % CI |
 | `metrics_overall.csv`, `metrics_per_class.csv` | all metrics with mean, SD and CI |
 | `confusion_matrix_*.csv` | both confusion matrices |
 | `predictions_unknown.csv` | predicted class, runner-up, all class probabilities, and features outside the training range |

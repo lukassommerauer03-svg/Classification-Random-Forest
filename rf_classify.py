@@ -7,11 +7,15 @@ Random-forest classification with scikit-learn
    predictions (stratified k-fold cross-validation). Every metric is reported
    as  mean ± SD [95 % CI]  over bootstrap resamples of those predictions.
 3. Draw the diagnostic plots: confusion matrix, y-scrambling permutation
-   test, OOB error vs. number of trees, validation curves, learning curve.
+   test, OOB error vs. number of trees, validation curves, learning curve,
+   ROC curves (one-vs-rest per class and macro average).
 4. Fit the forest on all training samples and classify the unknown samples
    in a second CSV.
 
-Edit the USER SETTINGS block below, then run:   python rf_classify.py
+Edit the USER SETTINGS block below, then run it
+    in Jupyter:     %run rf_classify.py     (or paste the whole file into a cell)
+    in a terminal:  python rf_classify.py
+The results are written to the folder you run it from.
 Sample and feature counts are detected from the files.
 """
 
@@ -20,7 +24,9 @@ Sample and feature counts are detected from the files.
 # ============================================================================
 
 # --- Data -------------------------------------------------------------------
-TRAIN_CSV = "olive.csv"                # labelled training data (relative to this script, or absolute)
+# Relative file names are looked up in the folder you run the code from
+# (in Jupyter: the notebook's folder), then in this script's folder.
+TRAIN_CSV = "olive.csv"                # labelled training data (file name or absolute path)
 UNKNOWN_CSV = "unknown_samples.csv"    # samples to classify: same feature columns, no label needed
 
 TRAIN_ID_COLUMN = 0      # column with a sample id/name (position or header name); None if there is none
@@ -60,7 +66,8 @@ VALIDATION_MIN_SAMPLES_LEAF = [1, 2, 3, 5, 8, 12, 20, 30]
 
 RANDOM_STATE = 42
 N_JOBS = -1                 # CPU cores to use (-1 = all)
-OUTPUT_DIR = "rf_output"    # tables and figures are written here
+OUTPUT_DIR = "rf_output"    # tables and figures go to this subfolder of the folder you run the
+                            # code from (in Jupyter: the notebook's folder); "." = that folder itself
 SHOW_PLOTS = True           # False = only save the figures
 
 # ============================================================================
@@ -83,16 +90,17 @@ from matplotlib.colors import LinearSegmentedColormap
 from sklearn.base import clone
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (accuracy_score, confusion_matrix, log_loss,
-                             precision_recall_fscore_support, roc_auc_score)
+                             precision_recall_fscore_support, roc_auc_score, roc_curve)
 from sklearn.model_selection import (StratifiedKFold, cross_val_predict,
                                      learning_curve, permutation_test_score,
                                      validation_curve)
 
 START_TIME = time.perf_counter()
+RUN_DIR = Path.cwd()             # where the code is run from (Jupyter: the notebook's folder)
 try:
-    HERE = Path(__file__).resolve().parent
-except NameError:            # running inside Jupyter
-    HERE = Path.cwd()
+    SCRIPT_DIR = Path(__file__).resolve().parent
+except NameError:                # code pasted into a notebook cell
+    SCRIPT_DIR = RUN_DIR
 
 # Plot colours (reference data-viz palette)
 INK, INK_2, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
@@ -109,18 +117,24 @@ plt.rcParams.update({
 })
 
 
-def path_of(name):
+def stop(message):
+    sys.exit(f"\nERROR: {message}")
+
+
+def input_path(name):
+    """An input file: an absolute path, else in the run folder, else in the script's folder."""
     p = Path(name)
-    return p if p.is_absolute() else HERE / p
+    if p.is_absolute():
+        return p
+    for folder in (RUN_DIR, SCRIPT_DIR):
+        if (folder / p).is_file():
+            return folder / p
+    stop(f"'{name}' not found in {RUN_DIR}" + ("" if SCRIPT_DIR == RUN_DIR else f" or {SCRIPT_DIR}"))
 
 
 def load_table(name, id_column):
-    df = pd.read_csv(path_of(name), index_col=id_column)
+    df = pd.read_csv(input_path(name), index_col=id_column)
     return df.rename(columns=RENAME_COLUMNS)
-
-
-def stop(message):
-    sys.exit(f"\nERROR: {message}")
 
 
 def effective_max_features(value, n_features):
@@ -171,7 +185,7 @@ if class_counts.min() < CV_FOLDS:
     stop(f"the smallest class has {class_counts.min()} samples; it needs at least "
          f"CV_FOLDS = {CV_FOLDS}. Lower CV_FOLDS or drop that class.")
 
-out_dir = path_of(OUTPUT_DIR)
+out_dir = (RUN_DIR / OUTPUT_DIR).resolve()
 out_dir.mkdir(parents=True, exist_ok=True)
 pd.set_option("display.width", 250)
 pd.set_option("display.max_columns", 50)
@@ -235,16 +249,32 @@ def compute_metrics(y_true, proba):
     return overall, np.column_stack([prec, rec, f1, auc])
 
 
+FPR_GRID = np.linspace(0, 1, 1001)
+
+
+def macro_roc(y_true, proba):
+    """Macro-average one-vs-rest ROC curve: each class's TPR on a common FPR grid, averaged."""
+    tprs = []
+    for i in range(k):
+        is_i = y_true == i
+        if 0 < is_i.sum() < len(y_true):
+            fpr, tpr, _ = roc_curve(is_i, proba[:, i])
+            tprs.append(np.interp(FPR_GRID, fpr, tpr))
+    return np.mean(tprs, axis=0)
+
+
 print(f"Bootstrapping the metrics ({N_BOOTSTRAP} resamples) ...")
 rng = np.random.default_rng(RANDOM_STATE)
-boot_overall, boot_class = [], []
+boot_overall, boot_class, boot_roc = [], [], []
 for _ in range(N_BOOTSTRAP):
     idx = rng.integers(0, len(y), len(y))
     o, c = compute_metrics(y[idx], proba_oof[idx])
     boot_overall.append(o)
     boot_class.append(c)
+    boot_roc.append(macro_roc(y[idx], proba_oof[idx]))
 boot_overall = pd.DataFrame(boot_overall)
 boot_class = np.array(boot_class)                 # (N_BOOTSTRAP, k, 4)
+boot_roc = np.array(boot_roc)                     # (N_BOOTSTRAP, len(FPR_GRID))
 
 
 def summary(samples, axis=0):
@@ -426,6 +456,48 @@ ax.legend(loc="lower right")
 ax.set_title("Learning curve: training vs. cross-validation score")
 fig.tight_layout()
 save(fig, "5_learning_curve.png")
+
+# 4f. ROC curves: each class vs. the rest, their macro average, and AUC per class
+auc_macro = overall_table.loc["ROC-AUC (macro, one-vs-rest)"]
+auc_class = per_class_table["ROC-AUC (one-vs-rest)"]
+band_lo, band_hi = np.percentile(boot_roc, [2.5, 97.5], axis=0)   # pointwise 95 % band
+fig, (ax, ax2) = plt.subplots(1, 2, figsize=(12.5, max(5.2, 0.32 * k + 2)),
+                              gridspec_kw={"width_ratios": [1.1, 1]})
+ax.plot(np.r_[0, FPR_GRID], np.r_[0, macro_roc(y, proba_oof)], color=CV_COLOUR, zorder=4,
+        label=f"Macro average\nAUC = {auc_macro['mean']:.3f} ± {auc_macro['SD']:.3f}\n"
+              f"95 % CI [{auc_macro['CI 2.5%']:.3f}, {auc_macro['CI 97.5%']:.3f}]")
+ax.fill_between(FPR_GRID, band_lo, band_hi, color=CV_COLOUR, alpha=0.2, linewidth=0, zorder=3,
+                label="95 % bootstrap band")
+for i in range(k):
+    fpr, tpr, _ = roc_curve(y == i, proba_oof[:, i])
+    ax.plot(fpr, tpr, color=AXIS, linewidth=1, zorder=2,
+            label=f"Each class vs. rest ({k} curves)" if i == 0 else None)
+ax.plot([0, 1], [0, 1], color=INK_2, linestyle="--", linewidth=1, zorder=1,
+        label="Chance (AUC = 0.5)")
+ax.set_aspect("equal")
+ax.set_xlabel("False positive rate (1 - specificity)")
+ax.set_ylabel("True positive rate (recall)")
+ax.set_title("ROC curves, one-vs-rest")
+ax.legend(loc="lower right")
+
+y_pos = np.arange(k)
+ax2.errorbar(auc_class["mean"], y_pos, fmt="o", color=CV_COLOUR, markersize=7,
+             elinewidth=2, capsize=0,
+             xerr=[auc_class["mean"] - auc_class["CI 2.5%"],
+                   auc_class["CI 97.5%"] - auc_class["mean"]])
+ax2.axvline(auc_macro["mean"], color=INK_2, linestyle="--", linewidth=1)
+span = 1 - auc_class["CI 2.5%"].min()
+ax2.set_xlim(1 - 1.1 * span - 0.001, 1 + 0.05 * span + 0.0005)
+ax2.ticklabel_format(axis="x", useOffset=False)
+ax2.set_yticks(y_pos, classes)
+ax2.invert_yaxis()
+ax2.yaxis.grid(False)
+ax2.set_xlabel("ROC-AUC, one-vs-rest (bootstrap mean and 95 % CI)")
+ax2.set_title(f"AUC per class (dashed: macro average {auc_macro['mean']:.3f})")
+fig.suptitle("ROC curves (out-of-fold): how well is each class ranked above the rest?",
+             fontweight="bold")
+fig.tight_layout()
+save(fig, "6_roc_curves.png")
 
 # ----------------------------------------------------------------------------
 # 5. Final model on all training data -> classify the unknown samples
