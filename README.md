@@ -63,6 +63,8 @@ Metrics reported:
 
 - accuracy
 - precision, recall, F1 and one-vs-rest ROC-AUC per class (plus their macro averages)
+- Matthews correlation coefficient (MCC), overall only: the multi-class form computed from the whole confusion matrix
+  (1 = perfect, 0 = no better than chance)
 - multi-class Brier score (0 = perfect, 2 = worst)
 - log loss
 

@@ -89,7 +89,7 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap
 from sklearn.base import clone
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import (accuracy_score, confusion_matrix, log_loss,
+from sklearn.metrics import (accuracy_score, confusion_matrix, log_loss, matthews_corrcoef,
                              precision_recall_fscore_support, roc_auc_score, roc_curve)
 from sklearn.model_selection import (StratifiedKFold, cross_val_predict,
                                      learning_curve, permutation_test_score,
@@ -242,6 +242,9 @@ def compute_metrics(y_true, proba):
         "Precision (macro)": prec.mean(),
         "Recall (macro)": rec.mean(),
         "F1 (macro)": f1.mean(),
+        # Multi-class MCC: one number from the whole k x k confusion matrix (not
+        # an average of per-class values). 1 = perfect, 0 = no better than chance.
+        "MCC (multi-class)": matthews_corrcoef(y_true, y_pred),
         "ROC-AUC (macro, one-vs-rest)": np.nanmean(auc),
         "Brier score (multi-class)": np.mean(np.sum((proba - onehot) ** 2, axis=1)),
         "Log loss": log_loss(y_true, proba, labels=np.arange(k)),
@@ -306,7 +309,7 @@ print("PERFORMANCE  (out-of-fold predictions, "
 print("=" * 78)
 for name, row in overall_table.iterrows():
     print(f"  {name:<30s}{as_text(row)}")
-print("  (Brier: 0 = perfect, 2 = worst; log loss: 0 = perfect)")
+print("  (MCC: 1 = perfect, 0 = chance level; Brier: 0 = perfect, 2 = worst; log loss: 0 = perfect)")
 
 print("\nPer class:")
 print(pd.DataFrame({m: per_class_table[m].apply(as_text, axis=1) for m in per_class_metrics}
